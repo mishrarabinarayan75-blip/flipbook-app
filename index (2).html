@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Picture Book</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh; min-height: 100dvh; cursor: pointer;
+    user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px; padding: 10px 8px; overflow-x: hidden;
+    background: radial-gradient(circle at 50% 35%, #3b3050, #15121d 75%);
+    font-family: Georgia, serif; color: #f3ead8;
+  }
+  .stage { perspective: 3000px; }
+  .book {
+    /* one page's width: as large as the screen allows, with a small margin */
+    --w: min(calc(50vw - 16px), calc((100vh - 80px) / 1.35));
+    --w: min(calc(50vw - 16px), calc((100dvh - 80px) / 1.35));
+    flex: none;
+    width: calc(var(--w) * 2); height: calc(var(--w) * 1.35);
+    position: relative; transform-style: preserve-3d;
+    transition: transform 1s ease;
+  }
+  /* centre the closed book */
+  .book.at-start { transform: translateX(-25%); }
+  .book.at-end   { transform: translateX(25%); }
+  .leaf {
+    position: absolute; left: 50%; top: 0; width: 50%; height: 100%;
+    transform-origin: left center; transform-style: preserve-3d;
+    transition: transform 1.3s cubic-bezier(.45,.05,.25,1);
+    }
+  .leaf.flipped { transform: rotateY(-180deg); }
+  .face {
+    position: absolute; inset: 0; overflow: hidden;
+    backface-visibility: hidden; -webkit-backface-visibility: hidden;
+    background: #f6efe0; color: #3a2f25;
+    display: flex; flex-direction: column; padding: 7%; gap: 5%;
+    box-shadow: 0 14px 30px rgba(0,0,0,.45);
+  }
+  .front { border-radius: 0 10px 10px 0; transform: translateZ(.1px); }
+  .back  { border-radius: 10px 0 0 10px; transform: rotateY(180deg) translateZ(.1px); }
+  /* shading near the spine */
+  .face::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
+  .front::after { background: linear-gradient(90deg, rgba(0,0,0,.25), transparent 12%); }
+  .back::after  { background: linear-gradient(270deg, rgba(0,0,0,.25), transparent 12%); }
+  .face img { width: 100%; flex: 1; min-height: 0; object-fit: cover; border-radius: 4px; }
+  .face h2 { font-size: max(12px, calc(var(--w) * .065)); text-align: center; font-weight: normal; }
+  .num { font-size: max(10px, calc(var(--w) * .032)); text-align: center; opacity: .55; }
+  .cover {
+    background: linear-gradient(135deg, #7a2b2b, #4a1515); color: #f1d58a;
+    justify-content: center; align-items: center; text-align: center;
+  }
+  .cover h1 {
+    font-size: calc(var(--w) * .1); font-weight: normal; letter-spacing: 2px;
+    border: 2px solid #f1d58a; padding: 24px 18px;
+  }
+  .cover p { font-size: max(11px, calc(var(--w) * .042)); font-style: italic; }
+  /* upright screens: one large page at a time */
+  .book.single {
+    /* the page plus a 10% strip showing the previous one */
+    --w: min(calc((100vw - 28px) / 1.1), calc((100vh - 80px) / 1.35));
+    --w: min(calc((100vw - 28px) / 1.1), calc((100dvh - 80px) / 1.35));
+    width: calc(var(--w) * 1.1); transform: none;
+  }
+  .single .leaf { left: calc(var(--w) * .1); width: var(--w); }
+  .stage:has(.single) { clip-path: inset(-100px -40px -100px 0); }
+  .single .back.peek { padding: 0; }
+  .peek img { height: 100%; border-radius: 0; }
+  .peek h2, .peek .num, .peek h1, .peek p { display: none; }
+  .single .front { border-radius: 4px 10px 10px 4px; }
+  #play {
+    flex: none; font: inherit; font-size: 16px; padding: 10px 26px; border-radius: 30px;
+    border: 1px solid #f1d58a; background: transparent; color: #f1d58a; cursor: pointer;
+  }
+  /* thin page edges, to give the book some thickness */
+  .front { box-shadow: 2px 1px 0 #d8ccb4, 4px 2px 0 #f1e9d8, 6px 3px 0 #c6b99f, 0 14px 30px rgba(0,0,0,.45); }
+  .back  { box-shadow: -2px 1px 0 #d8ccb4, -4px 2px 0 #f1e9d8, -6px 3px 0 #c6b99f, 0 14px 30px rgba(0,0,0,.45); }
+  .book.single.at-start { transform: translateX(calc(var(--w) * -.05)); }  /* centre the closed cover */
+</style>
+</head>
+<body>
+  <div class="stage"><div class="book" id="book"></div></div>  <button id="play" type="button">&#9654; Auto play</button>
+
+<script>
+// Built-in illustrations, so the page works offline.
+const svg = body => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 340" preserveAspectRatio="xMidYMid slice">${body}</svg>`);
+const sky = (a, b) => `<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+  <stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>
+  <rect width="300" height="340" fill="url(#g)"/>`;
+const stars = Array.from({length: 45}, (_, i) =>
+  `<circle cx="${(i*67)%300}" cy="${(i*43)%220}" r="${i%3 ? 1 : 1.8}" fill="#fff"/>`).join("");
+const pines = Array.from({length: 9}, (_, i) => {
+  const x = i*38, y = 190 + (i%3)*22;
+  return `<path d="M${x} ${y}l32 100h-64z" fill="${i%2 ? '#1f4d3a' : '#2d6a4f'}"/>`;
+}).join("");
+
+// To use your own pictures, replace `img` with a file path or URL.
+const pages = [
+  { title: "Mountain Sunrise", img: svg(sky("#ff9a76","#ffe3a3") +
+    `<circle cx="150" cy="170" r="50" fill="#fff3c4"/><path d="M0 260L90 130l70 100 60-80 80 110v80H0z" fill="#6b4c7a"/><path d="M0 300l110-80 90 70 100-60v110H0z" fill="#3f2e56"/>`) },
+  { title: "Quiet Ocean", img: svg(sky("#7ec8e3","#dff6ff") +
+    `<circle cx="230" cy="70" r="32" fill="#ffd166"/><rect y="200" width="300" height="140" fill="#1d6fa5"/><path d="M150 110v100h-70z" fill="#fff"/><path d="M158 135v75h50z" fill="#ef476f"/><path d="M70 215h150l-25 25H95z" fill="#5a3825"/><path d="M20 275q20-10 40 0t40 0M170 300q20-10 40 0t40 0" stroke="#bfe6ff" stroke-width="4" fill="none"/>`) },
+  { title: "Pine Forest", img: svg(sky("#cfe8d5","#f4f9e9") + pines +
+    `<rect y="285" width="300" height="55" fill="#143527"/>`) },
+  { title: "Golden Desert", img: svg(sky("#f4a259","#ffe8b0") +
+    `<circle cx="80" cy="90" r="38" fill="#fff1c1"/><path d="M0 230q90-70 180 0t120-10v120H0z" fill="#d98c3f"/><path d="M0 290q100-60 200 0t100-10v60H0z" fill="#b5652b"/><path d="M225 250v-90M225 215h-25v-30M225 200h25v-28" stroke="#3d6b35" stroke-width="14" stroke-linecap="round" fill="none"/>`) },
+  { title: "Starry Night", img: svg(sky("#0b1033","#34407a") + stars +
+    `<circle cx="215" cy="75" r="34" fill="#f5f0d0"/><circle cx="200" cy="65" r="30" fill="#151c47"/><path d="M0 270q80-60 160-10t140-20v100H0z" fill="#0a0d22"/>`) },
+  { title: "City Lights", img: svg(sky("#41295a","#f08a5d") +
+    [[0,170],[45,120],[95,190],[140,90],[195,150],[245,110]].map(([x,y]) =>
+      `<rect x="${x}" y="${y}" width="50" height="${340-y}" fill="#1b1b2f"/>` +
+      Array.from({length: 12}, (_, i) =>
+        `<rect x="${x+11+(i%2)*18}" y="${y+14+Math.floor(i/2)*24}" width="10" height="12" fill="${(i+x)%3 ? '#ffd460' : '#454566'}"/>`).join("")
+    ).join("")) }
+];
+
+const picture = (p, n) =>
+  `<img src="${p.img}" alt="${p.title}"><h2>${p.title}</h2><div class="num">${n}</div>`;
+const faces = [
+  { cover: true, html: "<h1>My Picture<br>Book</h1><p>Tap to open</p>" },
+  ...pages.map((p, i) => ({ html: picture(p, i + 1) })),
+  { cover: true, html: "<h1>The End</h1><p>Tap left to go back</p>" }
+];
+
+const book = document.getElementById("book");
+const upright = matchMedia("(max-aspect-ratio: 4/5)");
+let leaves = [], single = false, maxTurn = 0;
+
+function build() {
+  single = upright.matches;
+  book.innerHTML = ""; leaves = [];
+  book.classList.toggle("single", single);
+  const step = single ? 1 : 2;
+  for (let i = 0; i < faces.length; i += step) {
+    const leaf = document.createElement("div");
+    leaf.className = "leaf";
+    // one-page view: the back repeats the picture, so its edge shows in the strip
+    const sides = single ? [faces[i], { ...faces[i], peek: true }] : [faces[i], faces[i+1]];
+    leaf.innerHTML = sides.map((f, side) =>
+      `<div class="face ${side ? 'back' : 'front'} ${f.cover ? 'cover' : ''} ${f.peek ? 'peek' : ''}">${f.html}</div>`).join("");
+    book.appendChild(leaf);
+    leaves.push(leaf);
+  }
+  maxTurn = single ? leaves.length - 1 : leaves.length;
+}
+
+let turned = 0;
+
+function go(n) {
+  const old = turned;
+  turned = Math.max(0, Math.min(maxTurn, n));
+  leaves.forEach((leaf, i) => {
+    const flipped = i < turned;
+    leaf.classList.toggle("flipped", flipped);
+    // the moving leaf stays on top; z-depth keeps the two stacks ordered
+    const depth = flipped ? i + 1 : leaves.length - i;
+    const moving = i >= Math.min(old, turned) && i < Math.max(old, turned);
+    leaf.style.zIndex = moving ? 100 : depth;
+    leaf.style.transform = `translateZ(${moving ? 20 : depth}px) rotateY(${flipped ? -180 : 0}deg)`;
+  });
+  book.classList.toggle("at-start", turned === 0);
+  book.classList.toggle("at-end", turned === maxTurn);
+}
+
+// Auto play: one page every 3 seconds, starting over after the last one.
+const AUTO_DELAY = 3000;
+const play = document.getElementById("play");
+let timer = null;
+const advance = () => go(turned === maxTurn ? 0 : turned + 1);
+function stop() {
+  clearInterval(timer); timer = null;
+  play.innerHTML = "&#9654; Auto play";
+}
+function start() {
+  play.innerHTML = "&#10074;&#10074; Pause";
+  advance();
+  timer = setInterval(advance, AUTO_DELAY);
+}
+play.addEventListener("click", e => {
+  e.stopPropagation();   // don't also count as a page tap
+  timer ? stop() : start();
+});
+
+// Right half of the screen goes forward, left half goes back.
+// On the closed front cover, a tap anywhere opens the book.
+addEventListener("click", e => {
+  stop();
+  const forward = turned === 0 || e.clientX >= innerWidth / 2;
+  go(turned + (forward ? 1 : -1));
+});
+addEventListener("keydown", e => {
+  if (e.key === "ArrowRight" || e.key === "ArrowLeft") stop();
+  if (e.key === "ArrowRight") go(turned + 1);
+  if (e.key === "ArrowLeft") go(turned - 1);
+});
+
+// Rebuild when the screen is turned, staying on the same picture.
+upright.addEventListener("change", () => {
+  const face = single ? turned : Math.max(0, 2 * turned - 1);
+  build();
+  turned = 0;
+  go(single ? face : Math.ceil(face / 2));
+});
+build();
+go(0);
+</script>
+</body>
+</html>
